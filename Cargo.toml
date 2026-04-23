@@ -1,0 +1,15 @@
+[package]
+name = "lexer-rs"
+description = "A simple lexer for C language"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "lexer"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.1", features = ["derive"] }
+env_logger = "0.11.10"
+log = "0.4.29"
+strum = { version = "0.28.0", features = ["derive"] }
