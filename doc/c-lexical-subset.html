@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>lexer-rs：选取的 C 语言词法子集</title>
+  <style>
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.6;
+      max-width: 52rem;
+      margin: 2rem auto;
+      padding: 0 1.25rem;
+      color: #1a1a1a;
+    }
+    h1 { font-size: 1.5rem; border-bottom: 1px solid #ccc; padding-bottom: 0.5rem; }
+    h2 { font-size: 1.2rem; margin-top: 1.75rem; }
+    h3 { font-size: 1.05rem; margin-top: 1.25rem; }
+    p { margin: 0.75rem 0; }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 1rem 0;
+      font-size: 0.95rem;
+    }
+    th, td {
+      border: 1px solid #bbb;
+      padding: 0.4rem 0.6rem;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #f0f0f0; }
+    code, kbd {
+      font-family: "SF Mono", "Menlo", "Consolas", monospace;
+      font-size: 0.9em;
+      background: #f5f5f5;
+      padding: 0.1em 0.35em;
+      border-radius: 3px;
+    }
+    ul, ol { margin: 0.5rem 0 0.5rem 1.25rem; }
+    li { margin: 0.25rem 0; }
+    .note {
+      background: #f8f4e8;
+      border-left: 4px solid #c9a227;
+      padding: 0.75rem 1rem;
+      margin: 1rem 0;
+    }
+    .scope {
+      color: #444;
+      font-size: 0.95rem;
+    }
+    footer {
+      margin-top: 2.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid #ddd;
+      font-size: 0.85rem;
+      color: #666;
+    }
+  </style>
+</head>
+<body>
+
+<h1>2.2 选取的 C 语言词法子集</h1>
+
+<p class="scope">
+  本文档描述 <strong>lexer-rs</strong> 项目实际实现并用于测试覆盖的 C 语言词法子集。
+  实现代码位于 <code>src/lexer/lexer.rs</code>、<code>src/lexer/token.rs</code>；
+  分类约定见 <code>README.md</code> 与 <code>TokenType::category_id</code>。
+</p>
+
+<div class="note">
+  <strong>总体定位：</strong>面向课程词法分析实验，以 C23 关键字表与常见常量、运算符为主。
+  <code>README.md</code> 明确<strong>不解析预处理</strong>。
+  字符 <code>#</code> 仅作为标点 token（<code>Hash</code>）输出，不按预处理指令行处理。
+</div>
+
+<h2>Token 分类编号</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>category_id</th>
+      <th>类别</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>0</td><td>EOF、词法错误等</td></tr>
+    <tr><td>1</td><td>关键字</td></tr>
+    <tr><td>2</td><td>标识符</td></tr>
+    <tr><td>3</td><td>常量（整型、浮点、字符、字符串字面量）</td></tr>
+    <tr><td>4</td><td>运算符</td></tr>
+    <tr><td>5</td><td>分隔符与标点</td></tr>
+  </tbody>
+</table>
+
+<h2>1. 标识符与关键字</h2>
+
+<h3>1.1 标识符</h3>
+<ul>
+  <li>形态：<code>[A-Za-z_][A-Za-z0-9_]*</code></li>
+  <li>仅支持 <strong>ASCII</strong> 字母、数字与下划线；不支持通用字符名（UCN）及 UTF-8 标识符</li>
+  <li>与关键字表互斥，<strong>关键字优先匹配</strong></li>
+</ul>
+
+<h3>1.2 标准风格关键字（32 个）</h3>
+<p>
+  <code>auto</code>、<code>break</code>、<code>case</code>、<code>char</code>、<code>const</code>、
+  <code>continue</code>、<code>default</code>、<code>do</code>、<code>double</code>、<code>else</code>、
+  <code>enum</code>、<code>extern</code>、<code>float</code>、<code>for</code>、<code>goto</code>、
+  <code>if</code>、<code>int</code>、<code>long</code>、<code>register</code>、<code>return</code>、
+  <code>short</code>、<code>signed</code>、<code>sizeof</code>、<code>static</code>、<code>struct</code>、
+  <code>switch</code>、<code>typedef</code>、<code>union</code>、<code>unsigned</code>、<code>void</code>、
+  <code>volatile</code>、<code>while</code>
+</p>
+
+<h3>1.3 扩展关键字</h3>
+<ul>
+  <li>课程模板中的扩展：<code>inline</code>、<code>restrict</code>、<code>bool</code>、<code>_Bool</code>、<code>_Complex</code>、<code>_Imaginary</code>、<code>_Generic</code></li>
+  <li>C23 增补（本项目额外支持）：
+    <ul>
+      <li>下划线形式：<code>_Alignas</code>、<code>_Alignof</code>、<code>_Atomic</code>、<code>_BitInt</code>、<code>_Decimal128</code>、<code>_Decimal32</code>、<code>_Decimal64</code>、<code>_Noreturn</code>、<code>_Static_assert</code>、<code>_Thread_local</code></li>
+      <li>无下划线或新式拼写：<code>alignas</code>、<code>alignof</code>、<code>constexpr</code>、<code>false</code>、<code>nullptr</code>、<code>static_assert</code>、<code>thread_local</code>、<code>true</code>、<code>typeof</code>、<code>typeof_unqual</code></li>
+    </ul>
+  </li>
+</ul>
+
+<h3>1.4 未纳入</h3>
+<ul>
+  <li>未列入上述表的关键字（例如 <code>asm</code>）—— 不实现</li>
+  <li>非 C 运算符序列 <code>::</code> —— 遇则报词法错误</li>
+</ul>
+
+<h2>2. 常量和字面量</h2>
+
+<h3>2.1 整数字面量</h3>
+<ul>
+  <li>十进制整数（以 <code>1</code>…<code>9</code> 开头；支持数字分隔符 <code>'</code>，如 <code>1'000'000</code>）</li>
+  <li>八进制整数（以 <code>0</code> 开头，仅含 <code>0</code>–<code>7</code>；含 <code>8</code>、<code>9</code> 报错）</li>
+  <li>十六进制整数（前缀 <code>0x</code> 或 <code>0X</code>）</li>
+  <li>二进制整数（前缀 <code>0b</code> 或 <code>0B</code>，C23 常见扩展）</li>
+  <li>整型后缀：<code>u</code>、<code>U</code>、<code>l</code>、<code>L</code> 及其连续组合（如 <code>UL</code>、<code>ull</code>），匹配规则较宽松</li>
+</ul>
+
+<h3>2.2 浮点字面量</h3>
+<ul>
+  <li>十进制浮点：如 <code>3.14</code>、<code>.5</code>、<code>1e10</code>、<code>2.5E-3</code></li>
+  <li>十六进制浮点：如 <code>0x1.8p+1</code>、<code>0X1.fp-4</code>（须含 <code>p</code> 或 <code>P</code> 指数）</li>
+  <li>浮点后缀：<code>f</code>、<code>F</code>、<code>l</code>、<code>L</code>；以及 C23 十进制浮点后缀 <code>df</code>、<code>dd</code>、<code>dl</code></li>
+  <li>未实现：虚数常量后缀 <code>i</code>、<code>I</code>（仅有 <code>_Imaginary</code> 关键字，无数值虚部后缀）</li>
+</ul>
+
+<h3>2.3 字符字面量</h3>
+<ul>
+  <li>普通字符：如 <code>'a'</code></li>
+  <li>带前缀：<code>L'a'</code>、<code>u'a'</code>、<code>U'a'</code>、<code>u8'A'</code></li>
+  <li>转义序列：<code>\n</code>、<code>\t</code>、<code>\\</code>、<code>\'</code>、<code>\"</code>、<code>\?</code>、八进制 <code>\0</code>–<code>\7</code>、<code>\x</code> 十六进制、<code>\u</code>（4 位）、<code>\U</code>（8 位）</li>
+</ul>
+
+<h3>2.4 字符串字面量</h3>
+<ul>
+  <li>普通字符串：如 <code>"hello"</code></li>
+  <li>带前缀：<code>L"abc"</code>、<code>u"abc"</code>、<code>U"abc"</code>、<code>u8"abc"</code></li>
+  <li>支持与字符字面量相同的转义序列</li>
+  <li>相邻字符串字面量（如 <code>"a" "b"</code>）产出两个 <code>StringLit</code> token，不在词法阶段拼接</li>
+</ul>
+
+<h3>2.5 字面量限制</h3>
+<ul>
+  <li>字符常量与字符串中<strong>不支持</strong>反斜杠续行（行末 <code>\</code> 接换行）；未转义换行报词法错误</li>
+  <li>不按“宽字符多字符常量”等语义细分，仅扫描至配对引号并归类为 <code>CharLit</code> 或 <code>StringLit</code></li>
+</ul>
+
+<h2>3. 运算符与界符</h2>
+
+<h3>3.1 单字符运算符与界符</h3>
+<p>
+  <code>(</code> <code>)</code> <code>[</code> <code>]</code> <code>{</code> <code>}</code>
+  <code>,</code> <code>.</code> <code>;</code> <code>:</code> <code>?</code>
+  <code>+</code> <code>-</code> <code>*</code> <code>/</code> <code>%</code>
+  <code>&amp;</code> <code>|</code> <code>^</code> <code>~</code> <code>!</code>
+  <code>=</code> <code>&lt;</code> <code>&gt;</code>
+</p>
+
+<h3>3.2 多字符运算符与界符</h3>
+<p>
+  <code>-&gt;</code> <code>++</code> <code>--</code> <code>&lt;&lt;</code> <code>&gt;&gt;</code>
+  <code>&lt;=</code> <code>&gt;=</code> <code>==</code> <code>!=</code> <code>&amp;&amp;</code> <code>||</code>
+  <code>+=</code> <code>-=</code> <code>*=</code> <code>/=</code> <code>%=</code>
+  <code>&amp;=</code> <code>|=</code> <code>^=</code> <code>&lt;&lt;=</code> <code>&gt;&gt;=</code>
+  <code>...</code>
+</p>
+
+<h3>3.3 标点</h3>
+<ul>
+  <li><code>#</code>：作为 <code>Hash</code> token，不作预处理指令语义处理</li>
+  <li><code>*</code>、<code>&amp;</code> 在词法层统一为运算符，不区分间接/取址等语法角色</li>
+</ul>
+
+<h2>4. 注释与空白符</h2>
+
+<h3>4.1 空白符</h3>
+<ul>
+  <li>凡满足 ASCII 空白（<code>is_ascii_whitespace</code>）的字符：空格、Tab、换行 <code>\n</code>、回车 <code>\r</code>、换页 <code>\f</code>、垂直制表 <code>\v</code></li>
+  <li>空白符全部跳过，<strong>不产出 token</strong></li>
+</ul>
+
+<h3>4.2 换行符</h3>
+<ul>
+  <li><code>\n</code> 作为空白处理；<strong>不</strong>单独作为“换行 token”输出</li>
+</ul>
+
+<h3>4.3 注释</h3>
+<ul>
+  <li>单行注释：<code>// ...</code>（至行尾或文件尾）</li>
+  <li>块注释：<code>/* ... */</code>（未闭合则报词法错误）</li>
+</ul>
+
+<h3>4.4 未实现</h3>
+<ul>
+  <li>三字母词（如 <code>??(</code>）、digraph</li>
+  <li>实验任务书中“输出预处理后源程序（去注释、空白等）”—— 当前 <code>main</code> 仅输出 token 列表，无源文本清洗流程</li>
+</ul>
+
+<h2>5. 预处理器指令</h2>
+
+<p>本项目<strong>不选取</strong>预处理词法子集，具体约定如下。</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>能力项</th>
+      <th>本项目状态</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>行首或仅前导空白后的 <code>#</code></td>
+      <td>未实现；<code>#</code> 出现在任意位置均视为 <code>Hash</code> 标点</td>
+    </tr>
+    <tr>
+      <td>识别完整预处理逻辑行</td>
+      <td>未实现</td>
+    </tr>
+    <tr>
+      <td>反斜杠续行（预处理续行及字面量续行）</td>
+      <td>未实现</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>
+  源文件中的 <code>#include</code>、<code>#define</code> 等，词法上仅表现为
+  <code>Hash</code> 及后续普通 token 序列，不进行宏展开或条件编译处理。
+</p>
+
+<h2>6. 与课程模板的对照</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>维度</th>
+      <th>相对课程 2.2 模板</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>关键字</td><td>超集（含 C23 增补）</td></tr>
+    <tr><td>整型常量</td><td>超集（含 <code>0b</code>、数字分隔符 <code>'</code>）</td></tr>
+    <tr><td>浮点常量</td><td>基本一致，另含 <code>df</code>、<code>dd</code>、<code>dl</code></td></tr>
+    <tr><td>字符与字符串</td><td>基本一致；无续行拼接</td></tr>
+    <tr><td>运算符与界符</td><td>一致</td></tr>
+    <tr><td>注释与空白</td><td>一致（换行不单独成 token）</td></tr>
+    <tr><td>预处理</td><td>未选取（仅 <code>#</code> 标点）</td></tr>
+  </tbody>
+</table>
+
+<h2>7. 测试覆盖</h2>
+
+<p>
+  <code>test/c-program/</code> 目录下 12 个 <code>.c</code> 用例分别覆盖：
+  基础声明、注释与空白、函数、循环、分支、标识符边界、常量形态、
+  字符与字符串、运算符、标点、C23 关键字、十进制浮点与 <code>_Decimal*</code> 等，
+  与本文档子集一致。运行 <code>scripts/01-test-all.sh</code> 可生成
+  <code>test/token/*.token</code> 对照输出。
+</p>
+
+<footer>
+  <p>文档版本：与 lexer-rs 源码同步维护。项目：lexer-rs 词法分析器实验。</p>
+</footer>
+
+</body>
+</html>
